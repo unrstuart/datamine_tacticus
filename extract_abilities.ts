@@ -42,6 +42,12 @@ export function fixMalformedStyle(text: string | undefined): string | undefined 
     return text;
 }
 
+// Constants that ability text references but GameConfig doesn't ship. Without these the planner renders a raw
+// {placeholder} (and its ability-text test fails). A value GameConfig does ship wins over the one here.
+const MISSING_CONSTANTS: Record<string, Record<string, string>> = {
+    TerrorchemPoison: { poisonedNrOfHits: '1' },
+};
+
 export interface ExtractAbilitiesParams {
     configPath: string;
     i2Path: string;
@@ -83,7 +89,7 @@ export function extractAbilities({ configPath, i2Path }: ExtractAbilitiesParams)
                           ? ('ranged' as AttackRangeType)
                           : undefined,
                 variables: ability.variables,
-                constants: ability.constants,
+                constants: MISSING_CONSTANTS[id] ? { ...ability.constants, ...Object.fromEntries(Object.entries(MISSING_CONSTANTS[id]).filter(([key]) => !(key in (ability.constants ?? {})))) } : ability.constants,
                 variablesAffectedByRarityBonus: ability.variablesAffectedByRarityBonus,
             };
         })

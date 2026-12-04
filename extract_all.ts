@@ -509,7 +509,8 @@ async function runAll(
         writeJson(resolvePath('operations', 'new-operations-data.json'), extractOperations({ gameconfigPath, i2Path }))
     );
 
-    runJob(results, 'planet_data', () => {
+    // planet_data has no tacticusplanner destination (it feeds tacops' season folders), so skip it there.
+    if (!plannerDir) runJob(results, 'planet_data', () => {
         if (!globalConfigPath) throw new Error('--global-config is required for planet_data');
         return writeJson(resolvePath('planet_data', 'planet-data.json'), extractPlanetData({ globalConfigPath, i2Path }));
     });
@@ -619,6 +620,8 @@ async function runAll(
         const data = JSON.parse(fs.readFileSync(gameconfigPath, 'utf-8'));
         const events = discoverShopEvents(data);
         for (const name of events.keys()) {
+            // The pre-weekly "marchEventShop" is still in GameConfig, but the planner has no page for it.
+            if (name === 'march') continue;
             runJob(results, `shop_event:${name}`, () => {
                 const eventData = extractShopEvent({ gameconfigPath, eventName: name, i2Path, assetsDir });
                 // Named after the event's own title ("skull-harvest"), falling back to the shop tab name.
@@ -862,6 +865,10 @@ async function runTacops(
                 drawOverlay: !plainBoards,
                 overlaySpawnSet: boardSpawnSet,
             });
+            // Without any board source this would replace the tracked spawn-points.json with an empty one.
+            if (boards.images.length === 0) {
+                throw new Error(`no board backgrounds found, so nothing was written. ${BOARD_SOURCE_HINT}`);
+            }
             for (const image of boards.images) {
                 const dest = path.join(tacopsDir, 'board-assets/boards', `${image.boardId}_Visual.png`);
                 fs.mkdirSync(path.dirname(dest), { recursive: true });
