@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Machine Spirit Resurgent</title>
+<style>
+  :root{--blur:20px}
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif}
+  /* Fixed 16:9 frame (DaVinci Resolve's standard 1920x1080) scaled to fit the window, letterboxed in black.
+     Everything inside is sized in cqw/cqh (percent of this frame), so a 1920x1080 window is pixel-exact for screen capture. */
+  #frame{position:absolute;left:50%;top:50%;width:min(100vw,calc(100vh*16/9));height:min(100vh,calc(100vw*9/16));
+         transform:translate(-50%,-50%);container-type:size;overflow:hidden;background:#000}
+  #stage{position:absolute;inset:0}
+  #avatar{position:absolute;right:2cqw;top:2cqw;width:11cqh;height:11cqh;z-index:5;outline:.25cqh solid #000}
+  /* Blurred map: square, sized so its smallest page dimension is filled (cover), then overscanned a bit so the blur's soft edges are off-screen. */
+  #bg{position:absolute;left:50%;top:50%;width:100cqw;height:100cqh;
+      transform:translate(-50%,-50%) scale(1.15);background:url(actus_survival_img/bg.png) center/cover;filter:blur(var(--blur))}
+  .page{display:none;position:relative;height:100%;box-sizing:border-box;flex-direction:column;justify-content:center;align-items:center;gap:3.5cqh;padding:4cqh 6cqw;text-align:center}
+  .page.active{display:flex}
+  /* shared text treatment: white, heavy black shadow so it reads over the busy map */
+  .shadow{text-shadow:0 0 1.5cqh #000,0 0 1.5cqh #000,0 .4cqh .8cqh #000}
+  .head{color:#ffd21a;font-weight:900;font-size:7cqh;margin:0 0 1cqh;text-shadow:0 0 1.5cqh #000,0 0 1.5cqh #000,0 .4cqh .8cqh #000}
+  .page.title .head{font-size:11cqh}
+  .line{color:#fff;font-weight:800;font-size:5.8cqh;text-shadow:0 0 1.5cqh #000,0 0 1.5cqh #000,0 .4cqh .8cqh #000}
+  .line.sub{font-size:4.6cqh;font-weight:700;margin-top:-1.5cqh}
+  .page.left{align-items:flex-start;text-align:left;padding-left:10cqw}
+  .page.left .line.sub{margin-left:4cqw}
+  /* icon / portrait rows */
+  .tiles{display:flex;flex-wrap:wrap;justify-content:center;gap:3cqh 2.5cqw;max-width:90cqw}
+  .tile{display:flex;flex-direction:column;align-items:center;width:17cqh}
+  .tile img{height:14cqh;width:14cqh;object-fit:contain;filter:drop-shadow(0 .5cqh 1cqh #000a)}
+  .tile.round img{border-radius:50%;object-fit:cover}
+  .tile span{margin-top:.8cqh;color:#fff;font-weight:700;font-size:2.6cqh;text-shadow:0 0 .6cqh #000,0 0 .6cqh #000;text-align:center;line-height:1.15}
+  .tile.big{width:22cqh}.tile.big img{height:18cqh;width:18cqh}
+  /* stat tiles */
+  .stats{display:flex;flex-wrap:wrap;justify-content:center;gap:3cqh 4cqw}
+  .stat{background:rgba(0,0,0,.5);border-radius:12px;padding:2.5cqh 3cqw;min-width:20cqw}
+  .stat b{display:block;color:#ffd21a;font-size:9cqh;font-weight:900}
+  .stat span{color:#fff;font-weight:700;font-size:3cqh}
+  /* placeholder for artwork we don't have yet (or screenshots to paste in) */
+  .missing,.shot{border:.5cqh dashed #ffd21a;border-radius:12px;background:rgba(0,0,0,.45);color:#ffd21a;font-weight:800;display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box}
+  .tile .missing{height:14cqh;width:14cqh;font-size:2cqh;padding:.5cqh}
+  .shot{width:80cqw;height:62cqh;font-size:4cqh;padding:2cqh}
+  .shotimg{max-width:80cqw;max-height:62cqh;border-radius:12px;box-shadow:0 1cqh 3cqh rgba(0,0,0,.6)}
+  .cap{color:#fff;font-weight:700;font-size:3.2cqh;text-shadow:0 0 1cqh #000,0 0 1cqh #000}
+  /* character pose on the right; pages that have one reserve room for it */
+  .pose{position:absolute;right:0;bottom:0;height:100cqh;width:44cqw;object-fit:contain;object-position:bottom right;pointer-events:none;filter:drop-shadow(0 1cqh 3cqh rgba(0,0,0,.6))}
+  .page.hasPose{padding-right:42cqw}
+  .page.hasPose.left{padding-left:6cqw}
+  /* compact pages: several rows on one page (Overview) */
+  .page.compact{gap:1.6cqh;padding:2cqh 4cqw}
+  .page.compact .head{font-size:5.5cqh;margin:0}
+  .page.compact .tiles{gap:1.2cqh .6cqw}
+  .page.compact .tile,.page.compact .tile.big{width:11cqh}
+  .page.compact .tile img,.page.compact .tile.big img{height:8.5cqh;width:8.5cqh}
+  .page.compact .tile span{font-size:1.9cqh;margin-top:.3cqh}
+  .page.compact .tile .missing{height:8.5cqh;width:8.5cqh;font-size:1.4cqh}
+  .page.compact .line{font-size:3.2cqh}
+  .page.compact .stats{gap:1.4cqh 1.2cqw;width:100%}
+  .page.compact .stat{padding:1.2cqh 1cqw;min-width:0;flex:1 1 0;box-sizing:border-box}
+  .page.compact.hasPose{padding-right:42cqw}
+  .page.compact .stat b{font-size:4.6cqh;white-space:nowrap}
+  .page.compact .stat span{font-size:2.1cqh}
+  /* roomy: compact layout with bigger type, for pages that only have a few things on them */
+  .page.compact.roomy{gap:3cqh}
+  .page.compact.roomy .head{font-size:7cqh}
+  .page.compact.roomy .tile,.page.compact.roomy .tile.big{width:17cqh}
+  .page.compact.roomy .tile img,.page.compact.roomy .tile.big img{height:13cqh;width:13cqh}
+  .page.compact.roomy .tile span{font-size:2.5cqh}
+  .page.compact.roomy .tile .missing{height:13cqh;width:13cqh;font-size:2cqh}
+  .page.compact.roomy .line{font-size:4.4cqh}
+  .page.compact.roomy .stat{padding:2cqh 1.4cqw}
+  .page.compact.roomy .stat b{font-size:7.5cqh}
+  .page.compact.roomy .stat span{font-size:2.8cqh}
+  .tiles.nowrap{flex-wrap:nowrap;gap:.5cqw}
+  .tiles.nowrap .tile,.page.compact .tiles.nowrap .tile{width:auto}
+  .tiles.nowrap .tile img,.page.compact .tiles.nowrap .tile img{height:8cqh;width:8cqh}
+  .tiles.nowrap .glyph{font-size:3.4cqh}
+  /* glyphs between/alongside icons (arrows, +, 'Skip:'), inline rows, small cost icon */
+  .glyph{color:#ffd21a;font-weight:900;font-size:7cqh;line-height:1;align-self:center;text-shadow:0 0 1cqh #000,0 0 1cqh #000,0 .4cqh .8cqh #000}
+  .page.compact .glyph{font-size:4.5cqh}
+  .row{display:flex;align-items:center;justify-content:center;gap:1.6cqw}
+  .page.left .row{justify-content:flex-start}
+  .rowimg img{height:10cqh;width:auto;display:block;filter:drop-shadow(0 .5cqh 1cqh #000a)}
+  .page.compact .rowimg img{height:7cqh}
+  .emoji{font-size:5.8cqh}
+  .stat span img.ec{height:1.2em;width:auto;vertical-align:-.25em}
+  .stat span.ico img.ec{height:5cqh;vertical-align:middle}
+  .page.compact .stat span.ico img.ec{height:4cqh}
+  .page.compact.roomy .stat span.ico img.ec{height:8cqh}
+  .tile span img.ec{height:1em;width:auto;object-fit:contain;vertical-align:-.15em;margin-right:.25em;filter:none}
+  .page.top{justify-content:flex-start;padding-top:3cqh}
+  .page.top .shotwrap{flex:1 1 0;min-height:0;width:100%;display:flex;align-items:flex-start;justify-content:center}
+  .page.top .shotimg{max-height:100%;max-width:100%;object-fit:contain;border-radius:12px;box-shadow:0 1cqh 3cqh rgba(0,0,0,.6)}
+  .page.top .shot{width:40cqw;height:50cqh;font-size:3cqh}
+  .tile.wide{width:25cqh}
+  .stat.small b{font-size:2.8cqh}
+  /* tiny section marker so it's easy to find your place while iterating */
+  #pos{display:none;position:fixed;right:1cqw;bottom:1cqh;color:#fff;opacity:.35;font:700 1.8cqh system-ui;z-index:9}
+  /* every non-title page: the title sits at one fixed spot at the top, the rest is centred in the space below it */
+  .page:not(.title){padding-top:14cqh}
+  .page:not(.title) .head{position:absolute;top:3cqh;left:0;right:0;margin:0;font-size:7cqh !important;line-height:1.1;text-align:center}
+  .page.hasPose:not(.title) .head{right:42cqw}
+  .page.hasPose .shot{width:52cqw;height:24cqh;font-size:3cqh}
+  .page.hasPose .shotimg{max-width:52cqw;max-height:32cqh}
+  .page.hasPose .shotwrap.big .shotimg{max-height:58cqh}
+  /* big: fewer, larger things on a page so they fill the space left of the replay footage */
+  .page.compact.roomy.big{gap:5cqh}
+  .page.compact.roomy.big .tile,.page.compact.roomy.big .tile.big{width:23cqh}
+  .page.compact.roomy.big .tile img,.page.compact.roomy.big .tile.big img{height:18cqh;width:18cqh}
+  .page.compact.roomy.big .tile span{font-size:3.4cqh;margin-top:1.2cqh}
+  .page.compact.roomy.big .tiles{gap:2cqh 1.5cqw;max-width:100%;flex-wrap:nowrap}
+  .page.compact.roomy.big .glyph{font-size:9cqh}
+  .page.compact.roomy.big .line{font-size:5cqh}
+  .page.compact.roomy.big .stats{gap:3cqh 2cqw}
+  .page.compact.roomy.big .stat{padding:3cqh 2cqw}
+  .page.compact.roomy.big .stat b{font-size:13cqh}
+  .page.compact.roomy.big .stat span{font-size:4cqh}
+  .page.compact.roomy.big .stat span img.ec{height:1.1em}
+
+  /* full: page uses the whole frame (no room reserved for replay footage on the right) */
+  .page.full{padding-right:6cqw}
+  .page.full.hasPose{padding-right:6cqw}
+  /* tier rows */
+  .tierlist{display:flex;flex-direction:column;gap:1.4cqh;width:92cqw}
+  .trow{display:flex;align-items:stretch;background:rgba(0,0,0,.45);border-radius:12px;overflow:hidden;height:19cqh}
+  .trow.hide{visibility:hidden}
+  .tlabel{flex:0 0 13cqh;display:flex;align-items:center;justify-content:center;font-size:7cqh;font-weight:900;color:#111}
+  .trow.S .tlabel{background:#ff5a5a}.trow.A .tlabel{background:#ffae3d}.trow.B .tlabel{background:#f2e24a}.trow.C .tlabel{background:#7ed36b}
+  .tchars{display:flex;align-items:center;gap:2cqw;padding:0 2cqw}
+  .tchar{display:flex;flex-direction:column;align-items:center;width:14cqh}
+  .tchar img{width:13cqh;height:13cqh;border-radius:50%;object-fit:cover;filter:drop-shadow(0 .5cqh 1cqh #000a)}
+  .tchar span{margin-top:.4cqh;color:#fff;font-weight:700;font-size:2.4cqh;text-shadow:0 0 .6cqh #000,0 0 .6cqh #000;text-align:center;white-space:nowrap}
+  /* power-up cards */
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:1.8cqh 1.6cqw;width:92cqw}
+  .card{display:flex;border-radius:2cqh;overflow:hidden;box-shadow:0 1cqh 3cqh rgba(0,0,0,.55);height:15.2cqh;text-align:left}
+  .card .icon{flex:0 0 16%;background:#fff;display:flex;align-items:center;justify-content:center}
+  .card .icon img{width:72%;height:auto}
+  .card .text{flex:1;background:#efe7d6;padding:1.2cqh 1.4cqw;display:flex;flex-direction:column;justify-content:center}
+  .card b{color:#111;font-size:2.9cqh;font-weight:900}
+  .card span{color:#222;font-size:2.15cqh;font-weight:600;line-height:1.2;margin-top:.3cqh}
+
+  /* raw-html parts (animations) */
+  @property --n{syntax:'<integer>';initial-value:0;inherits:false}
+  .plug{position:relative;width:92cqw;height:78cqh}
+  .plug .clip{position:absolute;opacity:0;border-radius:1.2cqh;overflow:hidden;box-shadow:0 1.4cqh 4cqh rgba(0,0,0,.65);border:.35cqh solid #fff;background:#fff;animation:pop 16s cubic-bezier(.2,1.5,.4,1) infinite both}
+  .plug .clip img{display:block;width:100%}
+  .plug .c1{left:1cqw;top:1cqh;width:54cqw;--r:-2.5deg;animation-delay:.8s}
+  .plug .c2{right:2cqw;top:4cqh;width:29cqw;--r:3deg;animation-delay:3.6s}
+  .plug .c3{left:14cqw;top:33cqh;width:56cqw;--r:1.5deg;animation-delay:6.4s}
+  @keyframes pop{0%{opacity:0;transform:translateY(7cqh) scale(.55) rotate(var(--r))}6%{opacity:1;transform:translateY(0) scale(1.04) rotate(var(--r))}9%,86%{opacity:1;transform:scale(1) rotate(var(--r))}93%,100%{opacity:0;transform:translateY(-3cqh) scale(.9) rotate(var(--r))}}
+  .pbar{position:absolute;left:3cqw;right:3cqw;bottom:3cqh;height:2.6cqh;background:rgba(255,255,255,.28);border-radius:2cqh;box-shadow:0 .5cqh 2cqh #000a}
+  .pfill{position:absolute;left:0;top:0;bottom:0;border-radius:2cqh;background:#f03;animation:fill 16s linear infinite}
+  .pfill:after{content:"";position:absolute;right:-1.6cqh;top:50%;width:3.6cqh;height:3.6cqh;margin-top:-1.8cqh;border-radius:50%;background:#f03;box-shadow:0 0 1.5cqh #f03}
+  @keyframes fill{0%{width:0}85%,100%{width:100%}}
+  .pct{position:absolute;right:3cqw;bottom:8cqh;font:900 11cqh/1 system-ui;color:#fff;text-shadow:0 0 1.5cqh #000,0 0 1.5cqh #000;counter-reset:n var(--n);animation:cnt 16s linear infinite}
+  .pct:after{content:counter(n) "%"}
+  @keyframes cnt{0%{--n:0}85%,100%{--n:100}}
+  .spd{position:absolute;left:3cqw;bottom:8cqh;font:900 9cqh/1 system-ui;color:#ffd21a;text-shadow:0 0 1.5cqh #000,0 0 1.5cqh #000;animation:beat 1s ease-in-out infinite}
+  @keyframes beat{50%{transform:scale(1.15)}}
+  .ls{position:relative;width:92cqw;height:76cqh;display:flex;align-items:center;justify-content:center;gap:9cqw}
+  .likebtn{position:relative;width:26cqh;height:26cqh;border-radius:50%;background:#2a2a2e;display:flex;align-items:center;justify-content:center;box-shadow:0 1cqh 3cqh #000a;animation:likeclick 4s ease-in-out infinite}
+  .likebtn svg{width:15cqh;height:15cqh;fill:#fff;animation:thumbcol 4s ease-in-out infinite}
+  @keyframes likeclick{0%,20%{transform:scale(1)}28%{transform:scale(.82)}38%{transform:scale(1.14)}48%,100%{transform:scale(1)}}
+  @keyframes thumbcol{0%,26%{fill:#fff;transform:rotate(0)}38%,100%{fill:#3ea6ff;transform:rotate(-14deg)}48%{transform:rotate(0)}}
+  .likebtn .ring{position:absolute;inset:0;border-radius:50%;border:.6cqh solid #3ea6ff;opacity:0;animation:ring 4s ease-out infinite}
+  @keyframes ring{0%,30%{opacity:0;transform:scale(1)}36%{opacity:.9}70%,100%{opacity:0;transform:scale(1.9)}}
+  .likebtn i{position:absolute;left:50%;top:10%;width:5cqh;height:5cqh;margin-left:-2.5cqh;opacity:0;animation:rise 4s ease-out infinite}
+  .likebtn i svg{width:100%;height:100%;fill:#3ea6ff;animation:none}
+  .likebtn i:nth-of-type(2){margin-left:-9cqh;animation-delay:.12s}.likebtn i:nth-of-type(3){margin-left:4cqh;animation-delay:.24s}
+  @keyframes rise{0%,34%{opacity:0;transform:translateY(0) scale(.5)}42%{opacity:1}80%,100%{opacity:0;transform:translateY(-16cqh) scale(1)}}
+  .subwrap{position:relative;display:flex;align-items:center;gap:3cqw}
+  .subbtn{position:relative;width:46cqh;height:17cqh;border-radius:9cqh;font:800 6.4cqh/17cqh system-ui;text-align:center;box-shadow:0 1cqh 3cqh #000a;overflow:hidden;animation:subpress 6s ease-in-out infinite}
+  .subbtn span{position:absolute;inset:0}
+  .subbtn .a{background:#f03;color:#fff;animation:subA 6s ease-in-out infinite}
+  .subbtn .b{background:#3a3a3e;color:#fff;animation:subB 6s ease-in-out infinite}
+  @keyframes subpress{0%,30%{transform:scale(1)}36%{transform:scale(.9)}44%,100%{transform:scale(1)}}
+  @keyframes subA{0%,38%{opacity:1}40%,100%{opacity:0}}
+  @keyframes subB{0%,38%{opacity:0}40%,92%{opacity:1}100%{opacity:0}}
+  .bell{width:17cqh;height:17cqh;border-radius:50%;background:#3a3a3e;display:flex;align-items:center;justify-content:center;position:relative;box-shadow:0 1cqh 3cqh #000a;opacity:.35;animation:bellon 6s ease-in-out infinite}
+  .bell svg{width:10cqh;height:10cqh;fill:#fff;transform-origin:50% 12%;animation:ring2 6s ease-in-out infinite}
+  .bell:after{content:"";position:absolute;right:2.2cqh;top:2.2cqh;width:3.4cqh;height:3.4cqh;border-radius:50%;background:#f03;opacity:0;animation:dot 6s ease-in-out infinite}
+  @keyframes bellon{0%,44%{opacity:.35}50%,92%{opacity:1}100%{opacity:.35}}
+  @keyframes ring2{0%,50%{transform:rotate(0)}54%{transform:rotate(22deg)}58%{transform:rotate(-20deg)}62%{transform:rotate(16deg)}66%{transform:rotate(-12deg)}70%{transform:rotate(8deg)}74%,100%{transform:rotate(0)}}
+  @keyframes dot{0%,50%{opacity:0;transform:scale(0)}56%,92%{opacity:1;transform:scale(1)}100%{opacity:0}}
+  .mapwaves{display:flex;align-items:center;gap:3cqw;width:92cqw}
+  .mapwaves img.m{height:56cqh;border-radius:1.4cqh;box-shadow:0 1cqh 3cqh #000a;flex:none}
+  .egrid{display:flex;flex-wrap:wrap;gap:1.2cqh .8cqw;justify-content:center;align-content:center}
+  .egrid img{width:9.3cqh;height:9.3cqh;filter:drop-shadow(0 .4cqh .8cqh #000a)}
+  .tmore{width:13cqh;height:13cqh;border-radius:50%;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;color:#fff;font:900 8cqh/1 system-ui;letter-spacing:.2em;padding-left:.2em;text-shadow:0 0 1cqh #000}
+  .col3{display:grid;grid-template-columns:auto auto;gap:2cqh 2cqw;align-items:start;justify-content:center}
+  .col3 img{border-radius:1cqh;box-shadow:0 1cqh 3cqh #000a;display:block}
+  .col3 .L img{height:66cqh}.col3 .R{display:flex;flex-direction:column;gap:2cqh}.col3 .R img{width:40cqw;object-fit:contain}
+  .col3 .cap{color:#ffd21a;font-weight:900;font-size:3cqh;text-shadow:0 0 1cqh #000,0 0 1cqh #000;margin-bottom:.6cqh}
+  .page.top.full .shotwrap .shotimg{max-height:100%;max-width:100%}
+  .page.full .tiles.nowrap .tile img{height:12cqh;width:12cqh}.page.full .tiles.nowrap .tile span{font-size:3cqh}.page.full .tiles.nowrap{gap:1.4cqw}
+
+  /* ---- transitions: every page fades out (.5s) then the next fades in (.5s) ---- */
+  .page{opacity:0;transition:opacity .5s ease}
+  .page.active.vis{opacity:1}
+  .rev .item{opacity:0;transition:opacity .5s ease}
+  .rev .item.on{opacity:1}
+  /* ---- thick black outline on screenshots (5px) and optional padding like the planner crops ---- */
+  .shotimg,.col3 img,.mapwaves img.m,.npcpair img,.plug .clip{border:5px solid #000 !important;border-radius:1cqh}
+  .shotimg.pad,.col3 img.pad,.npcpair img.pad{padding:1.8cqh 1.6cqw;background:#18181b;box-sizing:border-box}
+  .plug .clip{background:#fff}
+  .col3{gap:2.4cqh 3cqw}
+  .col3 .L img{height:64cqh}.col3 .R img{width:38cqw}
+  /* ---- multipliers: "20x [icon]" ---- */
+  .mult{display:flex;align-items:center;justify-content:center;gap:1.6cqw}
+  .mult b{font:900 13cqh/1 system-ui;color:#fff;text-shadow:0 0 1.5cqh #000,0 0 1.5cqh #000,0 .4cqh .8cqh #000}
+  .mult img{height:14cqh;width:auto}
+  .mult span{font:900 6cqh/1 system-ui;color:#ffd21a;text-shadow:0 0 1.5cqh #000,0 0 1.5cqh #000}
+  /* ---- who can join: one row per faction ---- */
+  .wj{display:flex;flex-direction:column;gap:1.3cqh;width:94cqw;align-items:flex-start}
+  .wjrow{display:flex;align-items:center;gap:1.6cqw}
+  .wjf{width:10.2cqh;height:10.2cqh;flex:none;object-fit:contain;margin-right:.6cqw;filter:drop-shadow(0 .4cqh .8cqh #000a)}
+  .wjc{display:flex;gap:.8cqw;flex-wrap:nowrap}
+  .wjc img{width:10.2cqh;height:10.2cqh;border-radius:50%;filter:drop-shadow(0 .4cqh .8cqh #000a)}
+  /* ---- waves: 2 rows x 10 columns, waves flow down then right ---- */
+  .wgrid{display:grid;grid-template-rows:repeat(2,auto);grid-auto-flow:column;grid-template-columns:repeat(10,1fr);gap:3cqh .4cqw;flex:1;align-items:start}
+  .wv{display:flex;flex-direction:column;align-items:center;gap:.7cqh}
+  .wn{font:900 3.2cqh/1 system-ui;color:#ffd21a;text-shadow:0 0 1cqh #000,0 0 1cqh #000}
+  .wi{display:flex;flex-wrap:wrap;justify-content:center;gap:.5cqh .3cqh;width:100%}
+  .wi img{width:5.8cqh;height:5.8cqh;object-fit:contain;filter:drop-shadow(0 .3cqh .6cqh #000a)}
+  .mapwaves img.m{height:30cqh}.wi img[src*=clone]{width:100%;height:auto}
+  /* ---- wave 20 planner NPC views ---- */
+  .npcpair{display:flex;gap:2.4cqw;align-items:flex-start;justify-content:center;width:94cqw}
+  .npcpair img{width:45cqw;display:block}
+  .npcpair .cap2{font:900 6cqh/1 system-ui;color:#ffd21a;text-shadow:0 0 1.2cqh #000,0 0 1.2cqh #000;margin-bottom:1cqh}
+  /* ---- icon rows for the rubric and strategy ---- */
+  .hrow{display:flex;align-items:center;justify-content:center;gap:1.4cqw;height:11.5cqh}
+  .hrow img{height:10.5cqh;width:auto;filter:drop-shadow(0 .4cqh .8cqh #000a)}
+  .hrow b{font:900 9cqh/1 system-ui;color:#ffd21a;text-shadow:0 0 1.2cqh #000,0 0 1.2cqh #000,0 .4cqh .8cqh #000}
+  .srows{display:flex;flex-direction:column;gap:1.8cqh;align-items:flex-start}
+  .srow{display:flex;align-items:center;gap:1.2cqw}
+  .srow img{height:11cqh;width:auto;filter:drop-shadow(0 .4cqh .8cqh #000a)}
+  .srow img.pt{border-radius:50%;margin-right:1.2cqw}
+  .srow .stxt{font:800 3.4cqh/1.1 system-ui;color:#fff;text-shadow:0 0 1cqh #000,0 0 1cqh #000}
+  /* ---- power-up cards: thinner outline, clear of the avatar ---- */
+  .cards{gap:1.5cqh 1.6cqw;margin-top:2cqh}
+  .card{height:14cqh;border:3px solid #000}
+  /* waves: two columns of ten, wave 1-10 down the left column, 11-20 down the right */
+  .wgrid{grid-template-rows:repeat(10,auto);grid-template-columns:repeat(2,1fr);grid-auto-flow:column;gap:1cqh 3cqw;align-items:center;align-content:center}
+  .wv{flex-direction:row;align-items:center;gap:1.4cqw}
+  .wn{flex:0 0 4.2cqw;text-align:right;font-size:3.6cqh}
+  .wi{flex-wrap:nowrap;justify-content:flex-start;gap:.8cqh;width:auto}
+  .wi img{width:6.6cqh;height:6.6cqh}
+  .wi img[src*=clone]{width:13cqh;height:auto}
+  .mapwaves img.m{height:36cqh}
+</style></head><body>
+<div id="frame">
+<div id="bg"></div>
+<div id="stage"></div>
+<img id="avatar" src="actus_survival_img/discord_avatar.webp" alt="">
+</div>
+<div id="pos"></div>
+<script>
+// ---------------------------------------------------------------------------
+// Page types - every page is one entry in PAGES and is shown whole.
+//   text:      {t:'text', head, lines:[...], left?}   a leading space on a line makes it a sub-point
+//   icons:     {t:'icons', head, tiles:[{img,label}], lines?}   img:null draws a "MISSING" placeholder
+//   portraits: {t:'portraits', head, tiles:[{img,label}]}       round character portraits
+//   stats:     {t:'stats', head, stats:[{big,label}]}
+//   shot:      {t:'shot', head, shot, caption}  a screenshot you paste in as actus_survival_img/shots/<shot>.png
+//   title:     {t:'title', head, lines}
+//   any page may add pose:'<name>' - draws actus_survival_img/pose_<name>.png on the right, content shifts left
+//   multi:     {t:'multi', head, compact?, parts:[icons|stats parts...]}  several rows on one page
+// ---------------------------------------------------------------------------
+const TIER_ROWS = [{t:'S',chars:[['tangida',"Tan Gi'da"],['kariyan','Kariyan'],['vindicta','Vindicta']]},
+      {t:'A',chars:[['isabella','Isabella'],['dreir','Dreir'],['aesoth','Aesoth'],['rho','Exitor-Rho'],['vynn','Vynn']]},
+      {t:'B',chars:[['incisus','Incisus'],['vitruvius','Vitruvius'],['sygex','Sy-Gex']]},
+      {t:'C',chars:[['bellator','Bellator'],['celestine','Celestine'],['ammuk','Ammuk'],['titus','Titus'],['tyrith','Tyrith'],['__more','...']]}];
+// Pages marked reveal:true show their items one at a time (right arrow / space); every page change fades out then in.
+const PAGES = [
+  {t:'title', pose:'actus', head:'Machine Spirit Resurgent', lines:['Survival featuring Actus','Starts Dec. 3rd, 2026']},
+
+  // ===== plug (graphics + animation only) =====
+  {t:'multi', full:true, head:'Shameless Plug', parts:[{t:'html', html:"<div class=\"plug\"><div class=\"clip c1\"><img src=\"actus_survival_img/clips/help.png\" alt=\"\"></div><div class=\"clip c2\"><img src=\"actus_survival_img/clips/blog.png\" alt=\"\"></div><div class=\"clip c3\"><img src=\"actus_survival_img/clips/perf.png\" alt=\"\"></div><div class=\"spd\">2×</div><div class=\"pct\"></div><div class=\"pbar\"><div class=\"pfill\"></div></div></div>"}]},
+  {t:'multi', full:true, head:'Like and Subscribe', parts:[{t:'html', html:"<div class=\"ls\"><div class=\"likebtn\"><div class=\"ring\"></div><svg viewBox=\"0 0 24 24\"><path d=\"M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z\"/></svg><i><svg viewBox=\"0 0 24 24\"><path d=\"M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z\"/></svg></i><i><svg viewBox=\"0 0 24 24\"><path d=\"M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z\"/></svg></i><i><svg viewBox=\"0 0 24 24\"><path d=\"M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z\"/></svg></i></div><div class=\"subwrap\"><div class=\"subbtn\"><span class=\"a\">Subscribe</span><span class=\"b\">Subscribed ✓</span></div><div class=\"bell\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z\"/></svg></div></div></div>"}]},
+  {t:'text', head:'Refer-a-Friend', lines:[]},
+
+  // ===== overview =====
+  {t:'multi', pose:'actus', left:true, head:'Overview', compact:true, roomy:true, parts:[
+    {t:'text', lines:['Actus featured','Starts Dec. 3rd, 2026',' Midnight UTC']},
+    {t:'icons', tiles:[{img:'token_survival',label:'2 to start'},{img:'token_survival',label:'+1 every 12 hours'},{img:'token_survival',label:'15 in total'}]},
+  ]},
+  {t:'multi', full:true, head:'Who Can Join', parts:[{t:'html', html:"<div class=\"wj\"><div class=\"wjrow\"><img class=\"wjf\" src=\"actus_survival_img/f_ultramarines.png\" alt=\"\"><div class=\"wjc\"><img src=\"actus_survival_img/ch_ultraTigurius.png\" alt=\"\"><img src=\"actus_survival_img/ch_ultraEliminatorSgt.png\" alt=\"\"><img src=\"actus_survival_img/ch_ultraInceptorSgt.png\" alt=\"\"><img src=\"actus_survival_img/ch_ultraApothecary.png\" alt=\"\"><img src=\"actus_survival_img/ch_ultraCalgar.png\" alt=\"\"><img src=\"actus_survival_img/ch_ultraTitus.png\" alt=\"\"></div></div><div class=\"wjrow\"><img class=\"wjf\" src=\"actus_survival_img/f_sisterhood.png\" alt=\"\"><div class=\"wjc\"><img src=\"actus_survival_img/ch_adeptRetributor.png\" alt=\"\"><img src=\"actus_survival_img/ch_adeptHospitaller.png\" alt=\"\"><img src=\"actus_survival_img/ch_adeptMorvenn.png\" alt=\"\"><img src=\"actus_survival_img/ch_adeptCanoness.png\" alt=\"\"><img src=\"actus_survival_img/ch_adeptCelestine.png\" alt=\"\"></div></div><div class=\"wjrow\"><img class=\"wjf\" src=\"actus_survival_img/f_astra.png\" alt=\"\"><div class=\"wjc\"><img src=\"actus_survival_img/ch_astraPrimarisPsy.png\" alt=\"\"><img src=\"actus_survival_img/ch_astraYarrick.png\" alt=\"\"><img src=\"actus_survival_img/ch_astraBullgryn.png\" alt=\"\"><img src=\"actus_survival_img/ch_astraOrdnance.png\" alt=\"\"><img src=\"actus_survival_img/ch_astraCreed.png\" alt=\"\"><img src=\"actus_survival_img/ch_astraDreir.png\" alt=\"\"></div></div><div class=\"wjrow\"><img class=\"wjf\" src=\"actus_survival_img/f_admec.png\" alt=\"\"><div class=\"wjc\"><img src=\"actus_survival_img/ch_admecDominus.png\" alt=\"\"><img src=\"actus_survival_img/ch_admecMarshall.png\" alt=\"\"><img src=\"actus_survival_img/ch_admecRuststalker.png\" alt=\"\"><img src=\"actus_survival_img/ch_admecDestroyer.png\" alt=\"\"></div></div><div class=\"wjrow\"><img class=\"wjf\" src=\"actus_survival_img/f_custodes.png\" alt=\"\"><div class=\"wjc\"><img src=\"actus_survival_img/ch_custoVexilusPraetor.png\" alt=\"\"><img src=\"actus_survival_img/ch_custoAtlacoya.png\" alt=\"\"><img src=\"actus_survival_img/ch_custoKyrus.png\" alt=\"\"><img src=\"actus_survival_img/ch_custoBladeChampion.png\" alt=\"\"><img src=\"actus_survival_img/ch_custoTrajann.png\" alt=\"\"></div></div><div class=\"wjrow\"><img class=\"wjf\" src=\"actus_survival_img/f_votann.png\" alt=\"\"><div class=\"wjc\"><img src=\"actus_survival_img/ch_votanBeserk.png\" alt=\"\"><img src=\"actus_survival_img/ch_votanIronmaster.png\" alt=\"\"><img src=\"actus_survival_img/ch_votanMemnyr.png\" alt=\"\"><img src=\"actus_survival_img/ch_votanChampion.png\" alt=\"\"><img src=\"actus_survival_img/ch_votanUthar.png\" alt=\"\"></div></div><div class=\"wjrow\"><img class=\"wjf\" src=\"actus_survival_img/f_astartes.png\" alt=\"\"><div class=\"wjc\"><img src=\"actus_survival_img/ch_astarCyrus.png\" alt=\"\"><img src=\"actus_survival_img/ch_astarLysander.png\" alt=\"\"><img src=\"actus_survival_img/ch_astarEradicator.png\" alt=\"\"></div></div></div>"}]},
+
+  // ===== rewards & missions =====
+  {t:'multi', head:'Rewards', compact:true, roomy:true, big:true, parts:[
+    {t:'icons', tiles:[{img:'event_points'},{glyph:'→'},{img:'event_currency'},{glyph:'→'},{img:'crate_admec'}]},
+    {t:'icons', tiles:[{img:'shipment'},{glyph:'→'},{img:'event_currency'}]},
+  ]},
+  {t:'multi', full:true, head:'Earning Points', parts:[{t:'html', html:"<div class=\"col3\"><div class=\"L\"><div class=\"cap\">Free</div><img class=\"pad\" src=\"actus_survival_img/shots/free.png\" alt=\"\"></div><div class=\"R\"><div><div class=\"cap\">Premium</div><img class=\"pad\" src=\"actus_survival_img/shots/premium.png\" alt=\"\"></div><div><div class=\"cap\">Daily</div><img class=\"pad\" src=\"actus_survival_img/shots/daily.png\" alt=\"\"></div></div></div>"}]},
+  {t:'multi', top:true, full:true, head:'Free Mission Chain', parts:[{t:'shot', shot:'free', pad:true}]},
+  {t:'multi', head:'Free Mission Chain', compact:true, roomy:true, parts:[
+    {t:'html', html:"<div class=\"mult\"><b>20x</b><img src=\"actus_survival_img/boost_stats.png\" alt=\"\"></div>"},
+    {t:'stats', stats:[{big:'+7%',label:'damage and health each'},{big:'140%',label:'total for Actus'}]},
+    {t:'icons', tiles:[{img:'token_survival'},{img:'token_onslaught'},{img:'token_salvage_run'}], lines:['Save these for the missions']},
+  ]},
+  {t:'multi', top:true, full:true, head:'Premium Missions', parts:[{t:'shot', shot:'premium', pad:true}]},
+  {t:'multi', top:true, full:true, head:'Daily Missions', parts:[{t:'shot', shot:'daily', pad:true}]},
+  {t:'multi', full:true, head:'Event Crates', compact:true, roomy:true, parts:[
+    {t:'stats', stats:[{big:'35',label:'crates'},{big:'24–25',label:'free to play'},{big:'29–30',label:'Bonus Shipment'}]},
+    {t:'icons', tiles:[{img:'crate_admec'},{glyph:'→'},{img:'gold'},{img:'badge_imperial'},{img:'forge_badge'},{img:'upgrade'},{img:'shard_cyrus'},{img:'theme',label:'Crate 30'}], nowrap:true},
+  ]},
+
+  // ===== spenders =====
+  {t:'multi', head:'Bonus Shipment', compact:true, roomy:true, big:true, parts:[
+    {t:'icons', tiles:[{img:'shipment',label:'$10'}]},
+    {t:'text', lines:['Unlocks premium missions','Top 1500 each day  →  Crate 30']},
+  ]},
+  {t:'multi', full:true, head:'Playmore Bundle', compact:true, roomy:true, big:true, parts:[
+    {t:'icons', tiles:[{img:'playmore',label:'$16'}]},
+    {t:'icons', tiles:[{img:'token_survival',label:'1x'},{img:'token_onslaught',label:'1x'},{img:'token_salvage_run',label:'1x'},{img:'blessed_req',label:'5x'},{img:'energy',label:'90x'},{img:'raid_ticket',label:'15x'}], nowrap:true},
+  ]},
+
+  // ===== waves =====
+  {t:'multi', full:true, head:'Waves', parts:[{t:'html', html:"<div class=\"mapwaves\"><img class=\"m\" src=\"actus_survival_img/shots/map.png\" alt=\"\"><div class=\"wgrid\"><div class=\"wv\"><div class=\"wn\">1</div><div class=\"wi\"><img src=\"actus_survival_img/e_necro_npc_02.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">2</div><div class=\"wi\"><img src=\"actus_survival_img/e_orkss_grot_01.png\" alt=\"\"><img src=\"actus_survival_img/e_orkss_boy_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">3</div><div class=\"wi\"><img src=\"actus_survival_img/e_aelda_warlock_01.png\" alt=\"\"><img src=\"actus_survival_img/e_aelda_guardian_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">4</div><div class=\"wi\"><img src=\"actus_survival_img/e_tauta_carnivore_01.png\" alt=\"\"><img src=\"actus_survival_img/e_tauta_firewarrior_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">5</div><div class=\"wi\"><img src=\"actus_survival_img/e_black_terminator_02.png\" alt=\"\"><img src=\"actus_survival_img/e_black_bloodletter_01.png\" alt=\"\"><img src=\"actus_survival_img/e_black_guardsman_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">6</div><div class=\"wi\"><img src=\"actus_survival_img/e_thous_horror_01.png\" alt=\"\"><img src=\"actus_survival_img/e_thous_screamer_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">7</div><div class=\"wi\"><img src=\"actus_survival_img/e_tyran_tyrantguard_01.png\" alt=\"\"><img src=\"actus_survival_img/e_tyran_hormagaunt_01.png\" alt=\"\"><img src=\"actus_survival_img/e_tyran_termagant_01.png\" alt=\"\"><img src=\"actus_survival_img/e_tyran_ripper_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">8</div><div class=\"wi\"><img src=\"actus_survival_img/e_necro_plasmancer_01.png\" alt=\"\"><img src=\"actus_survival_img/e_necro_hexmark_01.png\" alt=\"\"><img src=\"actus_survival_img/e_necro_npc_01.png\" alt=\"\"><img src=\"actus_survival_img/e_necro_npc_03.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">9</div><div class=\"wi\"><img src=\"actus_survival_img/e_death_blightlord_01.png\" alt=\"\"><img src=\"actus_survival_img/e_death_rotbone_01.png\" alt=\"\"><img src=\"actus_survival_img/e_death_poxwalker_01.png\" alt=\"\"><img src=\"actus_survival_img/e_death_plaguemarine_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">10</div><div class=\"wi\"><img src=\"actus_survival_img/e_world_jakhal_01.png\" alt=\"\"><img src=\"actus_survival_img/e_world_berzerker_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">11</div><div class=\"wi\"><img src=\"actus_survival_img/e_aelda_wraithguard_01.png\" alt=\"\"><img src=\"actus_survival_img/e_aelda_lhykhis_01.png\" alt=\"\"><img src=\"actus_survival_img/e_aelda_harlequin_01.png\" alt=\"\"><img src=\"actus_survival_img/e_aelda_guardian_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">12</div><div class=\"wi\"><img src=\"actus_survival_img/e_genes_genestealer_01.png\" alt=\"\"><img src=\"actus_survival_img/e_genes_primus_01.png\" alt=\"\"><img src=\"actus_survival_img/e_genes_patriarch_01.png\" alt=\"\"><img src=\"actus_survival_img/e_genes_aberrant_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">13</div><div class=\"wi\"><img src=\"actus_survival_img/e_orkss_runtherd_01.png\" alt=\"\"><img src=\"actus_survival_img/e_orkss_weirdboy_01.png\" alt=\"\"><img src=\"actus_survival_img/e_orkss_boy_01.png\" alt=\"\"><img src=\"actus_survival_img/e_orkss_tank_01.png\" alt=\"\"><img src=\"actus_survival_img/e_orkss_stormboy_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">14</div><div class=\"wi\"><img src=\"actus_survival_img/e_necro_spyder_01.png\" alt=\"\"><img src=\"actus_survival_img/e_necro_warden_01.png\" alt=\"\"><img src=\"actus_survival_img/e_necro_ophydian_01.png\" alt=\"\"><img src=\"actus_survival_img/e_necro_npc_03.png\" alt=\"\"><img src=\"actus_survival_img/e_necro_overlord_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">15</div><div class=\"wi\"><img src=\"actus_survival_img/e_thous_terminator_02.png\" alt=\"\"><img src=\"actus_survival_img/e_thous_rubric_01.png\" alt=\"\"><img src=\"actus_survival_img/e_thous_horror_01.png\" alt=\"\"><img src=\"actus_survival_img/e_thous_sekhetar_01.png\" alt=\"\"><img src=\"actus_survival_img/e_thous_ahriman_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">16</div><div class=\"wi\"><img src=\"actus_survival_img/e_clone_wave.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">17</div><div class=\"wi\"><img src=\"actus_survival_img/e_tauta_stealthsuit_01.png\" alt=\"\"><img src=\"actus_survival_img/e_tauta_marksman_01.png\" alt=\"\"><img src=\"actus_survival_img/e_tauta_crisis_01.png\" alt=\"\"><img src=\"actus_survival_img/e_tauta_drone_02.png\" alt=\"\"><img src=\"actus_survival_img/e_tauta_firewarrior_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">18</div><div class=\"wi\"><img src=\"actus_survival_img/e_black_terminator_01.png\" alt=\"\"><img src=\"actus_survival_img/e_black_haarken_01.png\" alt=\"\"><img src=\"actus_survival_img/e_black_abaddon_01.png\" alt=\"\"><img src=\"actus_survival_img/e_black_bloodletter_01.png\" alt=\"\"><img src=\"actus_survival_img/e_black_havoc_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">19</div><div class=\"wi\"><img src=\"actus_survival_img/e_world_kharn_01.png\" alt=\"\"><img src=\"actus_survival_img/e_world_executions_01.png\" alt=\"\"><img src=\"actus_survival_img/e_world_eightbound_01.png\" alt=\"\"><img src=\"actus_survival_img/e_world_terminator_01.png\" alt=\"\"><img src=\"actus_survival_img/e_world_berzerker_01.png\" alt=\"\"></div></div><div class=\"wv\"><div class=\"wn\">20</div><div class=\"wi\"><img src=\"actus_survival_img/e_necro_npc_01.png\" alt=\"\"><img src=\"actus_survival_img/e_necro_ophydian_01.png\" alt=\"\"></div></div></div></div>"}]},
+  {t:'multi', head:'Wave 19', full:true, compact:true, roomy:true, big:true, parts:[
+    {t:'portraits', tiles:[{img:'e_world_kharn_01',label:'Kharn'},{img:'e_world_executions_01',label:'Tarvakh'},{img:'e_world_eightbound_01',label:'Azkor'},{img:'e_world_terminator_01',label:'Wrask'},{img:'e_world_berzerker_01',label:'Berzerker 6x'}]},
+  ]},
+  {t:'multi', full:true, head:'Wave 20', parts:[{t:'html', html:"<div class=\"npcpair\"><div><div class=\"cap2\">6x</div><img class=\"pad\" src=\"actus_survival_img/shots/npc_warrior.png\" alt=\"\"></div><div><div class=\"cap2\">6x</div><img class=\"pad\" src=\"actus_survival_img/shots/npc_destroyer.png\" alt=\"\"></div></div>"}]},
+  {t:'multi', head:'Books', compact:true, roomy:true, big:true, parts:[
+    {t:'icons', tiles:[{img:'book_epic',label:'5x · Wave 6'},{img:'book_legendary',label:'3x · Wave 11'},{img:'book_mythic',label:'1x · Wave 14'}]},
+    {t:'html', html:"<div class=\"mult\"><b>27x</b><img src=\"actus_survival_img/book_mythic.png\" alt=\"\"><span>total</span></div>"},
+  ]},
+
+  // ===== HSE tie-in =====
+  {t:'multi', top:true, full:true, head:'Against the Tide', parts:[{t:'shot', shot:'hse_tide'}]},
+  {t:'multi', head:'Coming In Capped', compact:true, roomy:true, big:true, parts:[
+    {t:'icons', tiles:[{img:'token_onslaught',label:'13x'},{img:'token_salvage_run',label:'15x'},{img:'token_survival',label:'15x'}]},
+    {t:'text', lines:['168 waves from onslaught + salvage']},
+    {t:'icons', tiles:[{img:'relic_bolt_pistol',label:'Clear wave 15 every run'}]},
+  ]},
+  {t:'multi', head:'Coming In Empty', compact:true, roomy:true, big:true, parts:[
+    {t:'icons', tiles:[{img:'token_onslaught',label:'11x'},{img:'token_salvage_run',label:'14x'},{img:'token_survival',label:'15x'}]},
+    {t:'text', lines:['150 waves from onslaught + salvage','Currency only: just clear wave 8']},
+    {t:'icons', tiles:[{img:'relic_bolt_pistol',label:'Wave 16 every run, 17 on 2/3'}]},
+  ]},
+
+  // ===== map =====
+  {t:'multi', top:true, full:true, head:'Map', compact:true, parts:[{t:'shot', shot:'map'}, {t:'text', lines:['Center lowest, perimeter highest. Corners spawn enemies.']}]},
+  {t:'multi', head:'Capture Points', compact:true, roomy:true, big:true, parts:[
+    {t:'text', lines:['Two strategic capture points','Each held: +25% points']},
+    {t:'icons', tiles:[{img:'trait_repair'},{glyph:'→'},{img:'trait_repair'},{img:'trait_heal'}]},
+  ]},
+
+  // ===== hero (passive screenshot on the same page) =====
+  {t:'multi', pose:'actus', left:true, head:'Actus', compact:true, roomy:true, parts:[
+    {t:'text', lines:['Horde mode staple','Repairs a unit','  →  it attacks an enemy in range']},
+    {t:'shot', shot:'actus_passive'},
+  ]},
+
+  // ===== power ups (one card per right arrow) =====
+  {t:'multi', full:true, reveal:true, head:'Power Ups', parts:[{t:'cards', cards:[
+    ['healing','Healing','Restores a unit to full health.'],
+    ['melee','+Melee Hits','+4 hits on melee attacks, abilities included.'],
+    ['hit','+Hits','+2 hits on all attacks, abilities included.'],
+    ['damage','+Damage','+100% of base damage.'],
+    ['health','+Health','+200% of base health.'],
+    ['armor','+Armor','+100% of max health as armor.'],
+    ['reinforcement','Reinforcement','Summon a new character when one falls.'],
+    ['resurrect','Resurrection','Revives in a random free hex, no power ups, ability not refreshed.'],
+    ['summon','Summon','Drops an NPC onto an enemy. Stats stay fixed.'],
+    ['reactivateability','Reactivate Ability','Use a unit\'s active ability again.'],
+  ]}]},
+
+  // ===== rubric (one row per right arrow) =====
+  {t:'multi', pose:'actus', reveal:true, head:'Good Horde Characters', parts:[
+    {t:'html', html:"<div class=\"hrow\"><img src=\"actus_survival_img/trait_summon.png\" alt=\"\"></div>"},{t:'html', html:"<div class=\"hrow\"><img src=\"actus_survival_img/stat_damage.png\" alt=\"\"><img src=\"actus_survival_img/stat_damage.png\" alt=\"\"></div>"},{t:'html', html:"<div class=\"hrow\"><b>+</b><img src=\"actus_survival_img/stat_damage.png\" alt=\"\"><b>/</b><b>+</b><img src=\"actus_survival_img/stat_hits.png\" alt=\"\"></div>"},{t:'html', html:"<div class=\"hrow\"><img src=\"actus_survival_img/stat_health.png\" alt=\"\"><img src=\"actus_survival_img/stat_armour.png\" alt=\"\"></div>"},{t:'html', html:"<div class=\"hrow\"><img src=\"actus_survival_img/trait_heal.png\" alt=\"\"><img src=\"actus_survival_img/trait_repair.png\" alt=\"\"></div>"},{t:'html', html:"<div class=\"hrow\"><img src=\"actus_survival_img/reactivateability.png\" alt=\"\"></div>"},
+  ]},
+  {t:'text', head:'My Ratings', lines:['Full kit: stats and abilities','No relics','Subjective: only my opinion','Did I miss someone?']},
+
+  // ===== tier list (one character per right arrow, in the order the script names them) =====
+  {t:'multi', full:true, reveal:true, head:'Tier List', parts:[{t:'tiers', rows:TIER_ROWS}]},
+
+  // ===== strategy =====
+  {t:'multi', head:'Strategy: Mechs', parts:[{t:'html', html:"<div class=\"srows\"><div class=\"srow\"><img class=\"pt\" src=\"actus_survival_img/tangida.png\" alt=\"\"><img src=\"actus_survival_img/health.png\" alt=\"\"><img src=\"actus_survival_img/armor.png\" alt=\"\"><img src=\"actus_survival_img/hit.png\" alt=\"\"></div><div class=\"srow\"><img class=\"pt\" src=\"actus_survival_img/rho.png\" alt=\"\"><img src=\"actus_survival_img/melee.png\" alt=\"\"></div><div class=\"srow\"><img class=\"pt\" src=\"actus_survival_img/sygex.png\" alt=\"\"><img src=\"actus_survival_img/damage.png\" alt=\"\"></div><div class=\"srow\"><img class=\"pt\" src=\"actus_survival_img/vynn.png\" alt=\"\"><img src=\"actus_survival_img/trait_summon.png\" alt=\"\"></div></div>"}]},
+  {t:'multi', head:'Strategy: Non-Mechs', parts:[{t:'html', html:"<div class=\"srows\"><div class=\"srow\"><img class=\"pt\" src=\"actus_survival_img/isabella.png\" alt=\"\"><img src=\"actus_survival_img/trait_heal.png\" alt=\"\"></div><div class=\"srow\"><img class=\"pt\" src=\"actus_survival_img/vindicta.png\" alt=\"\"><span class=\"stxt\">Center of the map, last attack of the turn</span></div><div class=\"srow\"><img class=\"pt\" src=\"actus_survival_img/kariyan.png\" alt=\"\"><img src=\"actus_survival_img/damage.png\" alt=\"\"><img src=\"actus_survival_img/hit.png\" alt=\"\"></div><div class=\"srow\"><img class=\"pt\" src=\"actus_survival_img/tangida.png\" alt=\"\"><img src=\"actus_survival_img/health.png\" alt=\"\"><img src=\"actus_survival_img/armor.png\" alt=\"\"></div></div>"}]},
+  {t:'text', head:'Final Wave', lines:['No final wave strategy','Many summons might do it','I did not try it']},
+
+  {t:'title', pose:'actus', head:'Good luck!', lines:['Feedback or Questions?','Comments or Discord']},
+];
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+const stage = document.getElementById('stage');
+// Per-pose nudges. MOVE: x/y as a fraction of the pose's displayed width/height (+x right, +y down; overflow such as a
+// shadow is clipped by the frame). SCALE: size multiplier, anchored at the bottom right.
+const POSE_MOVE = {};
+const POSE_SCALE = {};
+const pages = [];   // each: {el, items:[element,...]}
+const mk = (cls, html) => { const d = document.createElement('div'); d.className = cls; if (html !== undefined) d.innerHTML = html; return d; };
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const tile = (t, extra='') => {
+  if (t.arrow || t.glyph) return mk('item glyph', esc(t.glyph || '→'));
+  const img = t.img ? `<img src="actus_survival_img/${t.img}.png" alt="" onerror="this.outerHTML='<div class=missing>MISSING: ${esc(t.img)}</div>'">` : `<div class="missing">MISSING ICON</div>`;
+  const label = t.cost !== undefined ? (t.label ? `<span>${esc(t.label)}</span>` : '') + `<span>${t.qty ? esc(t.qty) + ' = ' : ''}<img class="ec" src="actus_survival_img/event_currency.png" alt="">${esc(t.cost)}</span>` : (t.label ? `<span>${esc(t.label)}</span>` : '');
+  return mk('item tile ' + extra, img + label);
+};
+
+// Renders one icons/portraits/stats part into `el`, appending its elements to `items`.
+function renderPart(el, part, items, compact) {
+  if (part.t === 'icons' || part.t === 'portraits') {
+    const row = mk('tiles' + (part.nowrap ? ' nowrap' : '')); el.appendChild(row);
+    const big = (part.tiles.length <= 4 && !compact) ? 'big' : '';
+    part.tiles.forEach(t => { const d = tile(t, (part.t === 'portraits' ? 'round ' : '') + big + (part.wide ? ' wide' : '')); row.appendChild(d); items.push(d); });
+    (part.lines || []).forEach(l => { const d = mk('item line', esc(l)); el.appendChild(d); items.push(d); });
+  } else if (part.t === 'shot') {
+    const d = mk('item shotwrap');
+    d.innerHTML = `<img class="shotimg${part.pad ? ' pad' : ''}" src="actus_survival_img/shots/${part.shot}.png" alt="" onerror="this.outerHTML='<div class=shot>SCREENSHOT<br>(actus_survival_img/shots/${esc(part.shot)}.png)</div>'">`;
+    el.appendChild(d); items.push(d);
+  } else if (part.t === 'row') {
+    const row = mk('row'); el.appendChild(row);
+    part.items.forEach(it => {
+      const d = typeof it === 'string' ? mk('item line', esc(it))
+        : it.img ? mk('item rowimg', `<img src="actus_survival_img/${it.img}.png" alt="">`)
+        : it.emoji ? mk('item line emoji', it.emoji) : mk('item glyph', esc(it.glyph));
+      row.appendChild(d); items.push(d);
+    });
+  } else if (part.t === 'text') {
+    (part.lines || []).forEach(l => { const d = mk('item line', esc(l)); el.appendChild(d); items.push(d); });
+  } else if (part.t === 'html') {
+    const d = mk('item', part.html); el.appendChild(d); items.push(d);
+  } else if (part.t === 'tiers') {
+    const list = mk('tierlist'); el.appendChild(list);
+    part.rows.forEach(r => {
+      const row = mk('trow ' + r.t); row.innerHTML = `<div class="tlabel">${r.t}</div><div class="tchars"></div>`;
+      const box = row.querySelector('.tchars');
+      r.chars.forEach(([img, name]) => { const c = mk('item tchar', img === '__more' ? `<div class="tmore">…</div><span>&nbsp;</span>` : `<img src="actus_survival_img/${img}.png" alt=""><span>${esc(name)}</span>`); box.appendChild(c); items.push(c); });
+      list.appendChild(row);
+    });
+  } else if (part.t === 'cards') {
+    const g = mk('cards'); el.appendChild(g);
+    part.cards.forEach(([img, name, desc]) => { const c = mk('item card', `<div class="icon"><img src="actus_survival_img/${img}.png" alt=""></div><div class="text"><b>${esc(name)}</b><span>${esc(desc)}</span></div>`); g.appendChild(c); items.push(c); });
+  } else if (part.t === 'stats') {
+    const row = mk('stats'); el.appendChild(row);
+    part.stats.forEach(s => { const d = mk('item stat' + (s.small ? ' small' : ''), `<b>${esc(s.big)}</b><span${s.label ? '' : ' class="ico"'}>${esc(s.label)}${s.ec ? ' <img class="ec" src="actus_survival_img/event_currency.png" alt="">' : ''}</span>`); row.appendChild(d); items.push(d); });
+  }
+}
+
+for (const p of PAGES) {
+  const el = mk('page ' + (p.t === 'title' ? 'title ' : '') + (p.left ? 'left ' : '') + (p.compact ? 'compact ' : '') + (p.roomy ? 'roomy ' : '') + (p.big ? 'big ' : '') + (p.top ? 'top ' : '') + (p.reveal ? 'rev' : ''));
+  if (p.full) el.classList.add('full');
+  if (!p.pose && !p.full) el.classList.add('hasPose');   // right 42% stays empty for replay footage
+  if (p.pose) {
+    el.classList.add('hasPose');
+    // A nudged pose is sized by its own pixels (not the fixed box) so translateX(%) is a fraction of the image's width.
+    const mv = POSE_MOVE[p.pose], scale = POSE_SCALE[p.pose];
+    const k = scale || 1;   // translate % is of the unscaled box, so convert "of the displayed size" by the scale
+    const tf = [mv ? `translate(${(mv.x || 0) * k * 100}%, ${(mv.y || 0) * k * 100}%)` : '', scale ? `scale(${scale})` : ''].filter(Boolean).join(' ');
+    const style = tf ? ` style="width:auto;height:auto;max-width:44cqw;max-height:100cqh;transform:${tf};transform-origin:bottom right"` : '';
+    el.insertAdjacentHTML('beforeend', `<img class="pose" src="actus_survival_img/pose_${p.pose}.png" alt=""${style}>`);
+  }
+  el.appendChild(mk('head', esc(p.head)));
+  const items = [];
+  if (p.t === 'text' || p.t === 'title') {
+    (p.lines || []).forEach(l => { const d = mk('item line' + (l.startsWith(' ') ? ' sub' : ''), esc(l.trim())); el.appendChild(d); items.push(d); });
+  } else if (p.t === 'multi') {
+    p.parts.forEach(part => renderPart(el, part, items, p.compact));
+  } else if (p.t === 'shot') {
+    // Drop a screenshot at actus_survival_img/shots/<shot>.png and this swaps the placeholder for it.
+    const d = mk('item');
+    d.innerHTML = `<img class="shotimg" src="actus_survival_img/shots/${p.shot}.png" alt="" onerror="this.outerHTML='<div class=shot>SCREENSHOT: ${esc(p.caption || p.shot)}<br>(actus_survival_img/shots/${esc(p.shot)}.png)</div>'">`;
+    el.appendChild(d); items.push(d);
+    if (p.caption) { const c = mk('item cap', esc(p.caption)); el.appendChild(c); items.push(c); }
+  } else renderPart(el, p, items, false);
+  stage.appendChild(el);
+  pages.push({ el, items, reveal: !!p.reveal, head: p.head });
+}
+
+let cur = -1, step = 0, busy = false;
+const setItems = (pg, n) => pg.items.forEach((e, j) => e.classList.toggle('on', j < n));
+const label = () => { document.getElementById('pos').textContent = `${cur + 1}/${pages.length}` + (pages[cur].reveal ? `  step ${step}/${pages[cur].items.length}` : ''); };
+// Fade the current page out (.5s), swap, fade the next page in (.5s). instant skips the fade-out (first load).
+const goto = (n, dir, instant) => {
+  const next = pages[n], prev = cur >= 0 ? pages[cur] : null;
+  step = (dir === 'back' && next.reveal) ? next.items.length : 0;
+  if (next.reveal) setItems(next, step);
+  const swap = () => {
+    if (prev) prev.el.classList.remove('active', 'vis');
+    next.el.classList.add('active'); void next.el.offsetWidth; next.el.classList.add('vis');
+    cur = n; label(); busy = false;
+  };
+  if (!prev || instant) { swap(); return; }
+  busy = true; prev.el.classList.remove('vis'); setTimeout(swap, 500);
+};
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (k === 'c') { const pos = document.getElementById('pos'); pos.style.display = pos.style.display === 'block' ? 'none' : 'block'; return; }
+  if (!['ArrowRight', ' ', 'PageDown', 'ArrowLeft', 'PageUp'].includes(k)) return;
+  e.preventDefault();
+  if (busy) return;
+  const pg = pages[cur];
+  if (k === 'ArrowRight' || k === ' ') {
+    // Right/space: reveal the next item on a reveal page, otherwise (or when everything is shown) go to the next page.
+    if (pg.reveal && step < pg.items.length) { step++; setItems(pg, step); label(); }
+    else if (cur < pages.length - 1) goto(cur + 1, 'fwd');
+  } else if (k === 'ArrowLeft') {
+    if (pg.reveal && step > 0) { step--; setItems(pg, step); label(); }
+    else if (cur > 0) goto(cur - 1, 'back');
+  } else if (k === 'PageDown') { if (cur < pages.length - 1) goto(cur + 1, 'fwd'); }
+  else if (k === 'PageUp') { if (cur > 0) goto(cur - 1, 'back'); }
+});
+goto(Math.max(0, Math.min(pages.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1)), 'fwd', true);   // #N jumps to page N
+</script></body></html>
