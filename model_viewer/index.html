@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tacticus model viewer</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; display: flex; height: 100vh; font: 13px system-ui, sans-serif; background: #16181d; color: #dde; }
+  aside { width: 300px; flex: none; overflow-y: auto; padding: 12px; background: #1f2229; border-right: 1px solid #333; }
+  main { flex: 1; position: relative; min-width: 0; }
+  canvas { display: block; touch-action: none; cursor: grab; }
+  fieldset { border: 1px solid #3a3e48; border-radius: 6px; margin: 0 0 10px; padding: 8px; }
+  legend { color: #9ab; padding: 0 4px; }
+  label { display: grid; grid-template-columns: 78px 1fr 52px; align-items: center; gap: 6px; margin: 4px 0; }
+  select, input[type=search], input[type=text] { width: 100%; background: #12141a; color: inherit; border: 1px solid #444; border-radius: 4px; padding: 3px; }
+  label > select, label > input[type=search], label > input[type=text] { grid-column: 2 / 4; }
+  input[type=range] { width: 100%; }
+  output { text-align: right; font-variant-numeric: tabular-nums; }
+  button { background: #2d313b; color: inherit; border: 1px solid #4a505c; border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+  button:hover { background: #383d49; }
+  .row { display: flex; gap: 6px; margin: 6px 0; align-items: center; }
+  .row button { flex: 1; }
+  #status { position: absolute; left: 10px; bottom: 8px; color: #fff; text-shadow: 0 0 3px #000; }
+  small { color: #889; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<aside>
+  <fieldset>
+    <legend>Model</legend>
+    <label>Search <input type="search" id="search" placeholder="name or faction"></label>
+    <label>Unit <select id="unit"></select></label>
+    <label>Animation <select id="clip"></select></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Playback</legend>
+    <div class="row">
+      <button id="prev" title="Left arrow">&#9198; Step</button>
+      <button id="play" title="Space">Play</button>
+      <button id="next" title="Right arrow">Step &#9197;</button>
+    </div>
+    <label>Frame <input type="range" id="frame" min="0" max="0" step="1" value="0"><output id="frameOut"></output></label>
+    <label>Pause (ms) <input type="range" id="pause" min="10" max="1000" step="1" value="33"><output id="pauseOut"></output></label>
+    <div class="row">
+      <button id="realtime">Real-time pause</button>
+      <span><input type="checkbox" id="loop" checked> loop</span>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>View</legend>
+    <label>Distance <input type="range" id="distance" step="0.01"><output id="distanceOut"></output></label>
+    <label>Rotate X <input type="range" id="rx" min="-180" max="180" step="1"><output id="rxOut"></output></label>
+    <label>Rotate Y <input type="range" id="ry" min="-180" max="180" step="1"><output id="ryOut"></output></label>
+    <label>Rotate Z <input type="range" id="rz" min="-180" max="180" step="1"><output id="rzOut"></output></label>
+    <div class="row"><button id="resetView">Reset view</button></div>
+    <small>Drag the model to rotate X/Y (shift-drag for Z); scroll to change distance.</small>
+  </fieldset>
+
+  <fieldset>
+    <legend>Lighting</legend>
+    <label>Type <select id="lightType"><option value="directional">Directional</option><option value="point">Point</option></select></label>
+    <label>Intensity <input type="range" id="intensity" min="0" max="10" step="0.1" value="3"><output id="intensityOut"></output></label>
+    <label>Azimuth <input type="range" id="azimuth" min="-180" max="180" step="1" value="30"><output id="azimuthOut"></output></label>
+    <label>Elevation <input type="range" id="elevation" min="-89" max="89" step="1" value="40"><output id="elevationOut"></output></label>
+    <label id="lightDistanceRow">Distance <input type="range" id="lightDistance" min="0.6" max="6" step="0.1" value="1.3"><output id="lightDistanceOut"></output></label>
+    <label>Rim light <input type="range" id="rim" min="0" max="10" step="0.1" value="1.5"><output id="rimOut"></output></label>
+    <label>Reflections <input type="range" id="environment" min="0" max="3" step="0.05" value="1.1"><output id="environmentOut"></output></label>
+    <label>Ambient <input type="range" id="ambient" min="0" max="5" step="0.1" value="0"><output id="ambientOut"></output></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Rendering</legend>
+    <label>Tone map <select id="toneMapping">
+      <option value="neutral">Neutral</option><option value="aces">ACES (filmic)</option><option value="agx">AgX</option><option value="none">Off</option>
+    </select></label>
+    <label>Exposure <input type="range" id="exposure" min="0.2" max="3" step="0.05" value="1"><output id="exposureOut"></output></label>
+    <div class="row"><span><input type="checkbox" id="maps" checked> detail maps</span><span><input type="checkbox" id="shadows" checked> shadows</span></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Background (HSV)</legend>
+    <label>Hue <input type="range" id="hue" min="0" max="360" step="1" value="225"><output id="hueOut"></output></label>
+    <label>Saturation <input type="range" id="sat" min="0" max="100" step="1" value="17"><output id="satOut"></output></label>
+    <label>Value <input type="range" id="val" min="0" max="100" step="1" value="27"><output id="valOut"></output></label>
+    <label>Colour <input type="text" id="hex" readonly></label>
+  </fieldset>
+</aside>
+<main>
+  <div id="status">loading…</div>
+</main>
+<script type="module" src="./viewer.js"></script>
+</body>
+</html>
