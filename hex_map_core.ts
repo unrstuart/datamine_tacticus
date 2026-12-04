@@ -476,6 +476,10 @@ export interface AddHexesToMapOptions {
     labelElevation?: boolean;
     /** Color each elevation label by its level (red, orange, yellow, cyan, blue, green from lowest up). Only with labelElevation. Default false (single-color labels). */
     colorElevations?: boolean;
+    /** Multiplier for the elevation label size (and its outline). Only with labelElevation. Default 1 (existing behavior). */
+    labelScale?: number;
+    /** Replaces ELEVATION_RAMP for colorElevations, lowest -> highest elevation (levels past the end reuse the last color). Default undefined = ELEVATION_RAMP. */
+    elevationRamp?: string[];
     /** Draw the player deploy highlight in true blue instead of cyan. Default false (existing behavior). */
     blueDeploy?: boolean;
     /** Draw the grey hex outlines of every playable tile (they always count toward the crop bounds). Default true (existing behavior). */
@@ -506,6 +510,8 @@ export function addHexesToMap(
         showPowerupSpawns = true,
         labelElevation = false,
         colorElevations = false,
+        labelScale = 1,
+        elevationRamp = ELEVATION_RAMP,
         blueDeploy = false,
         showGrid = true,
         spawnPointsSetIndex = 0,
@@ -583,17 +589,17 @@ export function addHexesToMap(
             if (tile.elevation < minElevation) minElevation = tile.elevation;
         }
 
-        ctx.font = `bold ${Math.round(m.hexHeight / 3)}px sans-serif`;
+        ctx.font = `bold ${Math.round((m.hexHeight / 3) * labelScale)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineJoin = 'round';
         for (const label of labels) {
             const level = label.elevation - minElevation;
             const text = String(level);
-            ctx.lineWidth = ELEVATION_LABEL_OUTLINE_WIDTH;
+            ctx.lineWidth = ELEVATION_LABEL_OUTLINE_WIDTH * labelScale;
             ctx.strokeStyle = ELEVATION_LABEL_OUTLINE;
             ctx.strokeText(text, label.x, label.y);
-            ctx.fillStyle = colorElevations ? ELEVATION_RAMP[Math.min(level, ELEVATION_RAMP.length - 1)] : ELEVATION_LABEL_FILL;
+            ctx.fillStyle = colorElevations ? elevationRamp[Math.min(level, elevationRamp.length - 1)] : ELEVATION_LABEL_FILL;
             ctx.fillText(text, label.x, label.y);
         }
     }
