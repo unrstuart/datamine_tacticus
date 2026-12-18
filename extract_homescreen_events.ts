@@ -128,9 +128,25 @@ function collectDescriptionLocaKeys(config: any): string[] {
 }
 
 function resolveDescriptions(config: any, terms: Map<string, string>): string[] {
-    return collectDescriptionLocaKeys(config)
+    const texts = collectDescriptionLocaKeys(config)
         .map((key) => terms.get(key))
         .filter((text): text is string => !!text);
+
+    // The tracker text is generic ("...for each enemy wave you defeat in this game mode"). The
+    // text that names the counted game modes (e.g. defeat_waves: "...in Salvage Run, Onslaught, and
+    // Survival") is HomeScreenEvent_<event name>_Description, which no config field points at
+    // (long/shortDescriptionLocaKey are empty), so look it up by naming convention. Keyed by the
+    // grouped event name, not the theme (defeat_waves shares theme defeat_waves_2).
+    const modeText = terms.get(`HomeScreenEvents/HomeScreenEvent_${splitEventName(config.eventName).name}_Description`);
+    if (modeText) {
+        // {[TRACKER_n_POINTS]} is the points of the n-th tracker.
+        const resolved = modeText.replace(/\{\[TRACKER_(\d+)_POINTS\]\}/g, (match, n) => {
+            const points = config.trackers?.[Number(n) - 1]?.points;
+            return points === undefined ? match : String(points);
+        });
+        if (!texts.includes(resolved)) texts.push(resolved);
+    }
+    return texts;
 }
 
 // ---------------------------------------------------------------------------
