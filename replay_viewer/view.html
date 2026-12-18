@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Replay preview</title>
+<style>body{margin:0;background:#000;color:#ddd;font:14px sans-serif}canvas{width:100vw;height:auto;display:block}
+.bar{display:flex;gap:12px;align-items:center;padding:8px}input[type=range]{flex:1}</style></head>
+<body>
+<canvas width="1920" height="1080"></canvas>
+<div class="bar"><button id="play">Play</button><input id="seek" type="range" min="0" value="0" step="0.05"><span id="time"></span></div>
+<script src="draw.js"></script>
+<script>
+// Open as view.html?scene=out/<quest>/<name>.scene.js (make_video.py prints the link).
+const src = new URLSearchParams(location.search).get('scene');
+const tag = document.createElement('script');
+tag.src = src;
+tag.onload = async () => {
+    const scene = window.SCENE, images = {};
+    await Promise.all(ReplayDraw.imagePaths(scene).map((p) => new Promise((done) => {
+        const img = new Image();
+        img.onload = img.onerror = () => { images[p] = img.width ? img : null; done(); };
+        img.src = 'file://' + encodeURI(p);
+    })));
+    const player = ReplayDraw.createPlayer(scene, images);
+    const ctx = document.querySelector('canvas').getContext('2d');
+    const seek = document.getElementById('seek'), play = document.getElementById('play');
+    seek.max = player.total;
+    let t = 0, playing = false, last = 0;
+    const paint = () => { player.draw(ctx, t); seek.value = t; document.getElementById('time').textContent = `${t.toFixed(1)} / ${player.total.toFixed(1)}s`; };
+    const tick = (now) => {
+        if (!playing) return;
+        t = Math.min(player.total, t + (now - last) / 1000);
+        last = now;
+        paint();
+        if (t >= player.total) { playing = false; play.textContent = 'Play'; } else requestAnimationFrame(tick);
+    };
+    play.onclick = () => {
+        playing = !playing;
+        play.textContent = playing ? 'Pause' : 'Play';
+        if (playing) { if (t >= player.total) t = 0; last = performance.now(); requestAnimationFrame(tick); }
+    };
+    seek.oninput = () => { t = Number(seek.value); paint(); };
+    paint();
+};
+document.body.appendChild(tag);
+</script>
+</body></html>

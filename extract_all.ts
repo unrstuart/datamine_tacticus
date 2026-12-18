@@ -204,7 +204,9 @@ function deriveProductCalendarFilename(name: string): string {
 
 function deriveShopEventFilename(name: string, title: string | undefined): string {
     const ym = extractYearMonth(name);
-    let base = ym ? `${ym.year}-${ym.month}` : kebabCase(name);
+    // "Holidays2026" names no month, but the planner only loads YYYY-MM-*.json; the holiday shop runs in December.
+    const holidays = name.match(/^Holidays(\d{4})$/);
+    let base = ym ? `${ym.year}-${ym.month}` : holidays ? `${holidays[1]}-12` : kebabCase(name);
     if (title) base += `-${kebabCase(title)}`;
     return `${base}.json`;
 }
